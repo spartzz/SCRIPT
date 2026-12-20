@@ -4,7 +4,7 @@
 
 	Controls
 	  RightShift ........ show / hide the window
-	  Hold Right Mouse .. aimbot (when enabled)
+	  Hold Left Mouse ... head lock aimbot (M1)
 	  Header drag ....... move the window
 	  "–" button ........ minimize / restore
 ]]
@@ -14,7 +14,6 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
-local Lighting = game:GetService("Lighting")
 
 local LocalPlayer = Players.LocalPlayer
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
@@ -29,11 +28,14 @@ end)
 ----------------------------------------------------------------------
 local Settings = {
 	-- Combat
-	Aimbot = false,
+	Aimbot = true,
 	FOVCircle = false,
-	FOVRadius = 150,
-	AimSpeed = 35, -- percent, higher = snappier
+	FOVRadius = 250,
+	AimSpeed = 100, -- percent, 100 = hard lock
 	AimPart = "Head",
+	AimKey = "M1", -- M1 = left mouse, M2 = right mouse
+	Sticky = true, -- stay locked on the same target while the key is held
+	Prediction = 0, -- ms of movement prediction
 
 	-- Visuals
 	ESP = false,
@@ -57,7 +59,6 @@ local THEME = {
 	Text = Color3.fromRGB(236, 238, 246),
 	SubText = Color3.fromRGB(138, 144, 166),
 	Danger = Color3.fromRGB(255, 82, 100),
-	Success = Color3.fromRGB(80, 220, 140),
 }
 
 ----------------------------------------------------------------------
@@ -100,267 +101,6 @@ local function tween(obj, time, props, style)
 		props
 	):Play()
 end
-
-----------------------------------------------------------------------
--- KEY SYSTEM  (built into this script, no other scripts needed)
-----------------------------------------------------------------------
--- ["KEY"] = seconds the key lasts once entered (0 = permanent)
-local KEYS = {
-	-- 24 hours
-	["AIM-989-435"] = 24 * 60 * 60,
-	["AIM-409-324"] = 24 * 60 * 60,
-	["AIM-414-780"] = 24 * 60 * 60,
-	["AIM-901-480"] = 24 * 60 * 60,
-	["AIM-509-138"] = 24 * 60 * 60,
-	["AIM-983-158"] = 24 * 60 * 60,
-	["AIM-528-072"] = 24 * 60 * 60,
-	["AIM-833-179"] = 24 * 60 * 60,
-	["AIM-282-155"] = 24 * 60 * 60,
-	["AIM-541-492"] = 24 * 60 * 60,
-	-- 7 days
-	["AIM-214-769"] = 7 * 24 * 60 * 60,
-	["AIM-466-277"] = 7 * 24 * 60 * 60,
-	["AIM-700-660"] = 7 * 24 * 60 * 60,
-	["AIM-703-515"] = 7 * 24 * 60 * 60,
-	["AIM-300-466"] = 7 * 24 * 60 * 60,
-	-- permanent
-	["AIM-608-227"] = 0,
-	["AIM-395-595"] = 0,
-	["AIM-199-854"] = 0,
-	["AIM-109-668"] = 0,
-	["AIM-099-739"] = 0,
-}
-
-local GET_KEY_TEXT = "Open a ticket in our Discord server to get a key" -- hint shown under the button
-local MAX_ATTEMPTS = 5 -- wrong tries before a lockout
-local LOCKOUT_SECONDS = 30
-
-local Expired = false
-local keyRemaining = 0 -- seconds left on the key (0 = permanent)
-
-local failedAttempts = 0
-local lockedUntil = 0
-
-local function checkKey(input)
-	if os.clock() < lockedUntil then
-		return {
-			ok = false,
-			message = ("Too many attempts. Try again in %ds."):format(math.ceil(lockedUntil - os.clock())),
-		}
-	end
-
-	local key = (input:upper():gsub("%s+", ""))
-	local duration = KEYS[key]
-
-	if duration == nil then
-		failedAttempts += 1
-		if failedAttempts >= MAX_ATTEMPTS then
-			failedAttempts = 0
-			lockedUntil = os.clock() + LOCKOUT_SECONDS
-			return { ok = false, message = ("Too many attempts. Try again in %ds."):format(LOCKOUT_SECONDS) }
-		end
-		return { ok = false, message = "Invalid key." }
-	end
-
-	failedAttempts = 0
-	return { ok = true, remaining = duration }
-end
-
-local function runKeyGate()
-	local startMessage = ""
-
-	local blur = new("BlurEffect", { Size = 0, Parent = Lighting })
-	tween(blur, 0.5, { Size = 20 })
-
-	local keyGui = new("ScreenGui", {
-		Name = "AimHubKey",
-		ResetOnSpawn = false,
-		IgnoreGuiInset = true,
-		DisplayOrder = 200,
-		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-		Parent = PlayerGui,
-	})
-
-	local dim = new("Frame", {
-		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = Color3.new(0, 0, 0),
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		Parent = keyGui,
-	})
-	tween(dim, 0.5, { BackgroundTransparency = 0.45 })
-
-	local card = new("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(360, 252),
-		BackgroundColor3 = THEME.Background,
-		ClipsDescendants = true,
-		Parent = keyGui,
-	}, { corner(14), stroke(THEME.Stroke, 1, 0) })
-
-	local cardScale = new("UIScale", { Scale = 0.88, Parent = card })
-	tween(cardScale, 0.5, { Scale = 1 }, Enum.EasingStyle.Back)
-
-	-- accent bar
-	new("Frame", {
-		Size = UDim2.new(1, 0, 0, 3),
-		BackgroundColor3 = Color3.new(1, 1, 1),
-		BorderSizePixel = 0,
-		Parent = card,
-	}, { new("UIGradient", { Color = ColorSequence.new(THEME.Accent, THEME.Accent2) }) })
-
-	new("TextLabel", {
-		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(0, 22),
-		Size = UDim2.new(1, 0, 0, 26),
-		Font = Enum.Font.GothamBold,
-		TextSize = 20,
-		TextColor3 = THEME.Text,
-		Text = "AimHub",
-		Parent = card,
-	})
-
-	new("TextLabel", {
-		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(0, 50),
-		Size = UDim2.new(1, 0, 0, 18),
-		Font = Enum.Font.Gotham,
-		TextSize = 13,
-		TextColor3 = THEME.SubText,
-		Text = "Enter your key to continue",
-		Parent = card,
-	})
-
-	local boxStroke = stroke(THEME.Stroke, 1, 0)
-	local box = new("TextBox", {
-		Position = UDim2.fromOffset(24, 88),
-		Size = UDim2.new(1, -48, 0, 42),
-		BackgroundColor3 = THEME.Surface,
-		ClearTextOnFocus = false,
-		Font = Enum.Font.GothamMedium,
-		TextSize = 14,
-		TextColor3 = THEME.Text,
-		PlaceholderText = "XXX-XXX-0000",
-		PlaceholderColor3 = THEME.SubText,
-		Text = "",
-		Parent = card,
-	}, { corner(10), boxStroke })
-
-	box.Focused:Connect(function()
-		tween(boxStroke, 0.2, { Color = THEME.Accent })
-	end)
-	box.FocusLost:Connect(function()
-		tween(boxStroke, 0.2, { Color = THEME.Stroke })
-	end)
-
-	local button = new("TextButton", {
-		Position = UDim2.fromOffset(24, 142),
-		Size = UDim2.new(1, -48, 0, 42),
-		BackgroundColor3 = Color3.new(1, 1, 1),
-		AutoButtonColor = false,
-		Font = Enum.Font.GothamBold,
-		TextSize = 14,
-		TextColor3 = Color3.new(1, 1, 1),
-		Text = "Verify Key",
-		Parent = card,
-	}, {
-		corner(10),
-		new("UIGradient", { Color = ColorSequence.new(THEME.Accent, THEME.Accent2) }),
-	})
-
-	button.MouseEnter:Connect(function()
-		tween(button, 0.15, { BackgroundTransparency = 0.15 })
-	end)
-	button.MouseLeave:Connect(function()
-		tween(button, 0.2, { BackgroundTransparency = 0 })
-	end)
-
-	local status = new("TextLabel", {
-		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(24, 192),
-		Size = UDim2.new(1, -48, 0, 18),
-		Font = Enum.Font.GothamMedium,
-		TextSize = 12,
-		TextColor3 = THEME.Danger,
-		Text = startMessage,
-		Parent = card,
-	})
-
-	new("TextLabel", {
-		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(24, 214),
-		Size = UDim2.new(1, -48, 0, 18),
-		Font = Enum.Font.Gotham,
-		TextSize = 11,
-		TextColor3 = THEME.SubText,
-		Text = GET_KEY_TEXT,
-		Parent = card,
-	})
-
-	local function setStatus(text, color)
-		status.Text = text
-		status.TextColor3 = color
-	end
-
-	local function shake()
-		local base = card.Position
-		for i = 1, 4 do
-			tween(card, 0.04, { Position = base + UDim2.fromOffset(i % 2 == 0 and 9 or -9, 0) }, Enum.EasingStyle.Sine)
-			task.wait(0.04)
-		end
-		tween(card, 0.08, { Position = base })
-	end
-
-	local done = Instance.new("BindableEvent")
-	local busy = false
-
-	local function submit()
-		if busy then return end
-
-		if (box.Text:gsub("%s", "")) == "" then
-			setStatus("Enter a key first.", THEME.Danger)
-			shake()
-			return
-		end
-
-		busy = true
-		button.Text = "Verifying..."
-		setStatus("", THEME.SubText)
-
-		local res = checkKey(box.Text)
-
-		if res.ok then
-			keyRemaining = res.remaining or 0
-			button.Text = "Unlocked"
-			setStatus("Key accepted. Welcome!", THEME.Success)
-			task.wait(0.7)
-			tween(cardScale, 0.3, { Scale = 0.88 })
-			tween(dim, 0.3, { BackgroundTransparency = 1 })
-			tween(blur, 0.3, { Size = 0 })
-			task.wait(0.35)
-			blur:Destroy()
-			keyGui:Destroy()
-			done:Fire()
-		else
-			button.Text = "Verify Key"
-			setStatus(res.message or "Invalid key.", THEME.Danger)
-			busy = false
-			shake()
-		end
-	end
-
-	button.MouseButton1Click:Connect(submit)
-	box.FocusLost:Connect(function(enterPressed)
-		if enterPressed then
-			submit()
-		end
-	end)
-
-	done.Event:Wait() -- the script stays here until a valid key is entered
-end
-
-runKeyGate()
 
 ----------------------------------------------------------------------
 -- TARGETING
@@ -441,7 +181,6 @@ local function removeESP(player)
 end
 
 local function buildESP(player, char)
-	if Expired then return end
 	removeESP(player)
 	local hum = char:WaitForChild("Humanoid", 10)
 	local hrp = char:WaitForChild("HumanoidRootPart", 10)
@@ -959,10 +698,13 @@ end
 -- PAGE CONTENT
 ----------------------------------------------------------------------
 -- Combat
-addToggle(pages[1], "Aimbot  (hold Right Mouse)", "Aimbot")
+addToggle(pages[1], "Head Lock Aimbot", "Aimbot")
+addCycle(pages[1], "Aim Key", "AimKey", { "M1", "M2" })
+addToggle(pages[1], "Sticky Lock", "Sticky")
 addToggle(pages[1], "FOV Circle", "FOVCircle")
 addSlider(pages[1], "FOV Radius", "FOVRadius", 40, 500, " px")
-addSlider(pages[1], "Aim Speed", "AimSpeed", 5, 100, "%")
+addSlider(pages[1], "Lock Strength", "AimSpeed", 5, 100, "%")
+addSlider(pages[1], "Prediction", "Prediction", 0, 300, " ms")
 addCycle(pages[1], "Aim Part", "AimPart", { "Head", "Torso" })
 
 -- Visuals
@@ -1054,8 +796,6 @@ tween(uiScale, 0.45, { Scale = 1 }, Enum.EasingStyle.Back)
 -- MAIN LOOP
 ----------------------------------------------------------------------
 RunService.RenderStepped:Connect(function()
-	if Expired then return end
-
 	-- FOV circle follows the cursor
 	fovCircle.Visible = Settings.FOVCircle
 	if Settings.FOVCircle then
@@ -1065,29 +805,53 @@ RunService.RenderStepped:Connect(function()
 		fovCircle.Size = UDim2.fromOffset(size, size)
 	end
 
-	-- Aimbot (smooth camera lock while holding Right Mouse)
-	if Settings.Aimbot and UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then
-		local target = getClosestTarget()
-		if target then
-			local camPos = Camera.CFrame.Position
-			local goal = CFrame.lookAt(camPos, target.Position)
-			Camera.CFrame = Camera.CFrame:Lerp(goal, math.clamp(Settings.AimSpeed / 100, 0.02, 1))
-		end
-	end
-
 	updateESP()
 end)
 
 ----------------------------------------------------------------------
--- KEY EXPIRY
+-- HEAD LOCK AIMBOT  (hold M1)
 ----------------------------------------------------------------------
-if keyRemaining > 0 then
-	task.delay(keyRemaining, function()
-		Expired = true
-		for player in pairs(esp) do
-			removeESP(player)
-		end
-		gui:Destroy()
-		warn("[AimHub] Your key expired. Rejoin and enter a new key.")
-	end)
+local AIM_KEYS = {
+	M1 = Enum.UserInputType.MouseButton1,
+	M2 = Enum.UserInputType.MouseButton2,
+}
+
+local lockedPart = nil
+
+local function mouseOverMenu()
+	if not main.Visible then return false end
+	local m = UserInputService:GetMouseLocation()
+	local pos, size = main.AbsolutePosition, main.AbsoluteSize
+	return m.X >= pos.X and m.X <= pos.X + size.X and m.Y >= pos.Y and m.Y <= pos.Y + size.Y
 end
+
+local function isValidLock(part)
+	if not part or not part.Parent then return false end
+	local char = part.Parent
+	local player = Players:GetPlayerFromCharacter(char)
+	if not player or not isEnemy(player) or not isAlive(char) then return false end
+	if part ~= getAimPart(char) then return false end
+	if (Camera.CFrame.Position - part.Position).Magnitude > Settings.MaxDistance then return false end
+	if Settings.WallCheck and not isVisible(part) then return false end
+	return true
+end
+
+-- Runs right after the default camera so the lock wins every frame
+RunService:BindToRenderStep("AimHubLock", Enum.RenderPriority.Camera.Value + 1, function()
+	local key = AIM_KEYS[Settings.AimKey]
+	if not Settings.Aimbot or not UserInputService:IsMouseButtonPressed(key) or mouseOverMenu() then
+		lockedPart = nil
+		return
+	end
+
+	if not (Settings.Sticky and isValidLock(lockedPart)) then
+		lockedPart = getClosestTarget()
+	end
+	if not lockedPart then return end
+
+	local pos = lockedPart.Position + lockedPart.AssemblyLinearVelocity * (Settings.Prediction / 1000)
+	local goal = CFrame.lookAt(Camera.CFrame.Position, pos)
+	local alpha = math.clamp(Settings.AimSpeed / 100, 0.02, 1)
+
+	Camera.CFrame = alpha >= 1 and goal or Camera.CFrame:Lerp(goal, alpha)
+end)
