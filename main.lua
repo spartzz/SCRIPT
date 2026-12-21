@@ -42,6 +42,8 @@ local Settings = {
 	ESPNames = true,
 	ESPHealth = true,
 	ESPDistance = true,
+	ESPTeam = true, -- also show teammates (green)
+	ESPRange = 5000, -- studs
 
 	-- General
 	TeamCheck = true,
@@ -171,6 +173,9 @@ end
 local espFolder = new("Folder", { Name = "AimHubESP", Parent = PlayerGui })
 local esp = {}
 
+local TEAM_COLOR = Color3.fromRGB(80, 220, 140)
+local MAX_HIGHLIGHTS = 30 -- Roblox only renders about 31 Highlights at once
+
 local function removeESP(player)
 	local d = esp[player]
 	if d then
@@ -180,12 +185,7 @@ local function removeESP(player)
 	end
 end
 
-local function buildESP(player, char)
-	removeESP(player)
-	local hum = char:WaitForChild("Humanoid", 10)
-	local hrp = char:WaitForChild("HumanoidRootPart", 10)
-	if not (hum and hrp) or not char.Parent then return end
-
+local function buildESP(player, char, hum, hrp)
 	local highlight = new("Highlight", {
 		Adornee = char,
 		DepthMode = Enum.HighlightDepthMode.AlwaysOnTop,
@@ -230,55 +230,99 @@ local function buildESP(player, char)
 	})
 
 	esp[player] = {
+		Char = char,
+		Root = hrp,
+		Humanoid = hum,
 		Highlight = highlight,
 		Billboard = billboard,
 		Name = nameLabel,
 		Info = infoLabel,
-		Humanoid = hum,
-		Root = hrp,
 	}
 end
 
-local function trackPlayer(player)
-	if player == LocalPlayer then return end
-	if player.Character then
-		task.spawn(buildESP, player, player.Character)
+-- Makes sure this player has working ESP objects for their CURRENT character.
+-- Called every frame, so joins, respawns, rejoins and streaming are all handled
+-- without relying on events: if the character changed or anything was destroyed, it rebuilds.
+local function ensureESP(player)
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	local data = esp[player]
+
+	if not (char and hum and hrp and char.Parent) then
+		if data then
+			removeESP(player)
+		end
+		return nil
 	end
-	player.CharacterAdded:Connect(function(char)
-		buildESP(player, char)
-	end)
-	player.CharacterRemoving:Connect(function()
-		removeESP(player)
-	end)
+
+	if data
+		and data.Char == char
+		and data.Root == hrp
+		and data.Highlight.Parent == char
+		and data.Billboard.Parent ~= nil
+	then
+		return data
+	end
+
+	removeESP(player)
+	buildESP(player, char, hum, hrp)
+	return esp[player]
 end
 
-for _, p in ipairs(Players:GetPlayers()) do
-	trackPlayer(p)
-end
-Players.PlayerAdded:Connect(trackPlayer)
 Players.PlayerRemoving:Connect(removeESP)
 
 local function updateESP()
-	local camPos = Camera.CFrame.Position
-	for player, d in pairs(esp) do
-		local alive = d.Humanoid.Health > 0 and d.Root.Parent ~= nil
-		local dist = alive and (camPos - d.Root.Position).Magnitude or math.huge
-		local show = Settings.ESP and alive and isEnemy(player) and dist <= Settings.MaxDistance
-
-		d.Highlight.Enabled = show
-		d.Billboard.Enabled = show
-
-		if show then
-			d.Name.Visible = Settings.ESPNames
-			local parts = {}
-			if Settings.ESPHealth then
-				table.insert(parts, "HP " .. math.floor(d.Humanoid.Health))
-			end
-			if Settings.ESPDistance then
-				table.insert(parts, math.floor(dist) .. "m")
-			end
-			d.Info.Text = table.concat(parts, "  •  ")
+	if not Settings.ESP then
+		for _, d in pairs(esp) do
+			d.Highlight.Enabled = false
+			d.Billboard.Enabled = false
 		end
+		return
+	end
+
+	local camPos = Camera.CFrame.Position
+	local shown = {}
+
+	for _, player in ipairs(Players:GetPlayers()) do
+		if player ~= LocalPlayer then
+			local d = ensureESP(player)
+			if d then
+				local dist = (camPos - d.Root.Position).Magnitude
+				local teammate = player.Team ~= nil and player.Team == LocalPlayer.Team
+				local show = d.Humanoid.Health > 0
+					and dist <= Settings.ESPRange
+					and (Settings.ESPTeam or not teammate)
+
+				d.Billboard.Enabled = show
+				d.Highlight.Enabled = false
+
+				if show then
+					d.Highlight.FillColor = teammate and TEAM_COLOR or THEME.Danger
+
+					d.Name.Visible = Settings.ESPNames
+					local parts = {}
+					if Settings.ESPHealth then
+						table.insert(parts, "HP " .. math.floor(d.Humanoid.Health))
+					end
+					if Settings.ESPDistance then
+						table.insert(parts, math.floor(dist) .. "m")
+					end
+					d.Info.Text = table.concat(parts, "  •  ")
+
+					table.insert(shown, { data = d, dist = dist })
+				end
+			end
+		end
+	end
+
+	-- Only the closest players get the see-through highlight (engine limit);
+	-- everyone else still gets the name / health / distance tag.
+	table.sort(shown, function(a, b)
+		return a.dist < b.dist
+	end)
+	for i, entry in ipairs(shown) do
+		entry.data.Highlight.Enabled = i <= MAX_HIGHLIGHTS
 	end
 end
 
@@ -712,6 +756,8 @@ addToggle(pages[2], "ESP", "ESP")
 addToggle(pages[2], "Show Names", "ESPNames")
 addToggle(pages[2], "Show Health", "ESPHealth")
 addToggle(pages[2], "Show Distance", "ESPDistance")
+addToggle(pages[2], "Show Teammates", "ESPTeam")
+addSlider(pages[2], "ESP Range", "ESPRange", 100, 10000, " st")
 
 -- Settings
 addToggle(pages[3], "Team Check", "TeamCheck")
