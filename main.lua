@@ -29,7 +29,7 @@ end)
 local Settings = {
 	-- Combat
 	Aimbot = true,
-	FOVCircle = false,
+	FOVCircle = true,
 	FOVRadius = 250,
 	AimSpeed = 100, -- percent, 100 = hard lock
 	AimPart = "Head",
@@ -134,11 +134,31 @@ local rayParams = RaycastParams.new()
 rayParams.FilterType = Enum.RaycastFilterType.Exclude
 
 local function isVisible(part)
-	local myChar = LocalPlayer.Character
-	rayParams.FilterDescendantsInstances = myChar and { myChar } or {}
 	local origin = Camera.CFrame.Position
-	local result = Workspace:Raycast(origin, part.Position - origin, rayParams)
-	return result == nil or result.Instance:IsDescendantOf(part.Parent)
+	local targetChar = part.Parent
+	local ignore = {}
+	if LocalPlayer.Character then
+		table.insert(ignore, LocalPlayer.Character)
+	end
+
+	for _ = 1, 10 do
+		rayParams.FilterDescendantsInstances = ignore
+		local result = Workspace:Raycast(origin, part.Position - origin, rayParams)
+		if not result then return true end
+
+		local hit = result.Instance
+		if hit:IsDescendantOf(targetChar) then return true end
+
+		-- see through invisible parts and other players' bodies / accessories
+		local model = hit:FindFirstAncestorOfClass("Model")
+		local isCharacter = model ~= nil and model:FindFirstChildOfClass("Humanoid") ~= nil
+		if hit.Transparency < 0.9 and not isCharacter then
+			return false
+		end
+		table.insert(ignore, isCharacter and model or hit)
+	end
+
+	return false
 end
 
 local function getClosestTarget()
@@ -862,10 +882,21 @@ local AIM_KEYS = {
 	M2 = Enum.UserInputType.MouseButton2,
 }
 
+local LOCK_COLOR = Color3.fromRGB(80, 220, 140)
+local fovStroke = fovCircle:FindFirstChildOfClass("UIStroke")
 local lockedPart = nil
+
+-- The FOV ring turns green while the aimbot is locked on someone
+local function setLockVisual(locked)
+	if fovStroke then
+		fovStroke.Color = locked and LOCK_COLOR or THEME.Accent
+	end
+end
 
 local function mouseOverMenu()
 	if not main.Visible then return false end
+	-- Shooters lock the cursor to the screen center; it can't click the menu then
+	if UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter then return false end
 	local m = UserInputService:GetMouseLocation()
 	local pos, size = main.AbsolutePosition, main.AbsoluteSize
 	return m.X >= pos.X and m.X <= pos.X + size.X and m.Y >= pos.Y and m.Y <= pos.Y + size.Y
@@ -887,13 +918,19 @@ RunService:BindToRenderStep("AimHubLock", Enum.RenderPriority.Camera.Value + 1, 
 	local key = AIM_KEYS[Settings.AimKey]
 	if not Settings.Aimbot or not UserInputService:IsMouseButtonPressed(key) or mouseOverMenu() then
 		lockedPart = nil
+		setLockVisual(false)
 		return
 	end
 
 	if not (Settings.Sticky and isValidLock(lockedPart)) then
 		lockedPart = getClosestTarget()
 	end
-	if not lockedPart then return end
+
+	if not lockedPart then
+		setLockVisual(false)
+		return
+	end
+	setLockVisual(true)
 
 	local pos = lockedPart.Position + lockedPart.AssemblyLinearVelocity * (Settings.Prediction / 1000)
 	local goal = CFrame.lookAt(Camera.CFrame.Position, pos)
