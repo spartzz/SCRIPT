@@ -1,5 +1,5 @@
 --[[
-	AimHub — LocalScript
+	Cokeboys — LocalScript
 	Put this in: StarterPlayer > StarterPlayerScripts
 
 	Controls
@@ -22,6 +22,20 @@ local Camera = Workspace.CurrentCamera
 Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
 	Camera = Workspace.CurrentCamera
 end)
+
+-- Remove an older copy of this script (stops duplicate UIs and "already bound" errors)
+pcall(function()
+	RunService:UnbindFromRenderStep("CokeboysLock")
+end)
+pcall(function()
+	RunService:UnbindFromRenderStep("AimHubLock")
+end)
+for _, name in ipairs({ "CokeboysUI", "CokeboysKey", "CokeboysESP", "AimHubUI", "AimHubKey", "AimHubESP" }) do
+	local old = PlayerGui:FindFirstChild(name)
+	if old then
+		old:Destroy()
+	end
+end
 
 ----------------------------------------------------------------------
 -- SETTINGS
@@ -47,20 +61,23 @@ local Settings = {
 
 	-- General
 	TeamCheck = true,
+	TargetNPCs = true, -- also lock onto NPCs / bots / dummies
+	ShowStatus = true, -- status pill at the top of the screen
 	WallCheck = true,
-	MaxDistance = 1000,
+	MaxDistance = 3000,
 }
 
 local THEME = {
-	Background = Color3.fromRGB(10, 11, 16),
-	Surface = Color3.fromRGB(19, 21, 29),
-	Surface2 = Color3.fromRGB(28, 31, 43),
-	Stroke = Color3.fromRGB(40, 44, 60),
-	Accent = Color3.fromRGB(124, 92, 255),
-	Accent2 = Color3.fromRGB(255, 92, 170),
-	Text = Color3.fromRGB(236, 238, 246),
-	SubText = Color3.fromRGB(138, 144, 166),
-	Danger = Color3.fromRGB(255, 82, 100),
+	Background = Color3.fromRGB(250, 252, 255), -- snow white
+	Surface = Color3.fromRGB(236, 243, 251), -- ice
+	Surface2 = Color3.fromRGB(222, 232, 246),
+	Stroke = Color3.fromRGB(196, 210, 230),
+	Accent = Color3.fromRGB(22, 150, 92), -- christmas green
+	Accent2 = Color3.fromRGB(214, 40, 57), -- christmas red
+	Text = Color3.fromRGB(26, 34, 52),
+	SubText = Color3.fromRGB(92, 108, 134),
+	Danger = Color3.fromRGB(214, 40, 57),
+	Success = Color3.fromRGB(22, 150, 92),
 }
 
 ----------------------------------------------------------------------
@@ -104,13 +121,114 @@ local function tween(obj, time, props, style)
 	):Play()
 end
 
+-- Falling snow drawn over `parent` (small white flakes with a pale-blue edge)
+local function addSnow(parent, count, zIndex)
+	zIndex = zIndex or 40
+	local layer = new("Frame", {
+		Name = "Snow",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Active = false,
+		ZIndex = zIndex,
+		Parent = parent,
+	})
+
+	local rng = Random.new()
+	local flakes = {}
+	for i = 1, count do
+		local size = rng:NextInteger(3, 7)
+		local frame = new("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Size = UDim2.fromOffset(size, size),
+			BackgroundColor3 = Color3.new(1, 1, 1),
+			BackgroundTransparency = rng:NextNumber(0.05, 0.3),
+			BorderSizePixel = 0,
+			ZIndex = zIndex,
+			Parent = layer,
+		}, {
+			new("UICorner", { CornerRadius = UDim.new(1, 0) }),
+			stroke(Color3.fromRGB(160, 190, 228), 1, 0.3),
+		})
+		flakes[i] = {
+			frame = frame,
+			x = rng:NextNumber(),
+			y = rng:NextNumber(),
+			speed = rng:NextNumber(0.05, 0.13) * (size / 5),
+			phase = rng:NextNumber(0, 6.28),
+			amp = rng:NextNumber(0.005, 0.02),
+			freq = rng:NextNumber(0.6, 1.6),
+		}
+	end
+
+	local t = 0
+	local conn
+	conn = RunService.Heartbeat:Connect(function(dt)
+		if not layer:IsDescendantOf(game) then
+			conn:Disconnect()
+			return
+		end
+		if not parent.Visible then return end
+		t += dt
+		for _, f in ipairs(flakes) do
+			f.y += f.speed * dt
+			if f.y > 1.05 then
+				f.y = -0.05
+				f.x = rng:NextNumber()
+			end
+			f.frame.Position = UDim2.fromScale(f.x + math.sin(t * f.freq + f.phase) * f.amp, f.y)
+		end
+	end)
+
+	return layer
+end
+
+-- A string of twinkling Christmas lights along the top edge of `parent`
+local function addLights(parent)
+	local colors = {
+		Color3.fromRGB(230, 50, 60),
+		Color3.fromRGB(40, 170, 100),
+		Color3.fromRGB(255, 196, 60),
+		Color3.fromRGB(70, 140, 230),
+	}
+
+	new("Frame", {
+		Name = "Wire",
+		Position = UDim2.fromOffset(0, 3),
+		Size = UDim2.new(1, 0, 0, 1),
+		BackgroundColor3 = Color3.fromRGB(60, 110, 85),
+		BorderSizePixel = 0,
+		ZIndex = 3,
+		Parent = parent,
+	})
+
+	local count = 24
+	for i = 1, count do
+		local bulb = new("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.new((i - 0.5) / count, 0, 0, 4),
+			Size = UDim2.fromOffset(5, 7),
+			BackgroundColor3 = colors[(i - 1) % #colors + 1],
+			BorderSizePixel = 0,
+			ZIndex = 3,
+			Parent = parent,
+		}, { corner(3) })
+
+		TweenService:Create(
+			bulb,
+			TweenInfo.new(0.7 + (i % 3) * 0.25, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true, (i % 5) * 0.12),
+			{ BackgroundTransparency = 0.6 }
+		):Play()
+	end
+end
+
 ----------------------------------------------------------------------
 -- TARGETING
 ----------------------------------------------------------------------
 local function isAlive(char)
 	if not char then return false end
 	local hum = char:FindFirstChildOfClass("Humanoid")
-	return hum ~= nil and hum.Health > 0 and char:FindFirstChild("HumanoidRootPart") ~= nil
+	return hum ~= nil and hum.Health > 0
 end
 
 local function isEnemy(player)
@@ -122,12 +240,13 @@ local function isEnemy(player)
 end
 
 local function getAimPart(char)
+	local fallback = char:FindFirstChild("HumanoidRootPart") or char.PrimaryPart
 	if Settings.AimPart == "Head" then
-		return char:FindFirstChild("Head")
+		return char:FindFirstChild("Head") or fallback
 	end
 	return char:FindFirstChild("UpperTorso")
 		or char:FindFirstChild("Torso")
-		or char:FindFirstChild("HumanoidRootPart")
+		or fallback
 end
 
 local rayParams = RaycastParams.new()
@@ -149,10 +268,11 @@ local function isVisible(part)
 		local hit = result.Instance
 		if hit:IsDescendantOf(targetChar) then return true end
 
-		-- see through invisible parts and other players' bodies / accessories
+		-- see through invisible parts and other characters' bodies / accessories
 		local model = hit:FindFirstAncestorOfClass("Model")
 		local isCharacter = model ~= nil and model:FindFirstChildOfClass("Humanoid") ~= nil
-		if hit.Transparency < 0.9 and not isCharacter then
+		local invisible = hit.ClassName ~= "Terrain" and hit.Transparency >= 0.9
+		if not invisible and not isCharacter then
 			return false
 		end
 		table.insert(ignore, isCharacter and model or hit)
@@ -161,24 +281,83 @@ local function isVisible(part)
 	return false
 end
 
+-- NPCs / bots / dummies: every Model in the workspace that has a Humanoid
+local npcModels = {}
+
+local function trackHumanoid(inst)
+	if inst:IsA("Humanoid") and inst.Parent and inst.Parent:IsA("Model") then
+		npcModels[inst.Parent] = true
+	end
+end
+
+for _, inst in ipairs(Workspace:GetDescendants()) do
+	trackHumanoid(inst)
+end
+Workspace.DescendantAdded:Connect(trackHumanoid)
+Workspace.DescendantRemoving:Connect(function(inst)
+	if inst:IsA("Humanoid") and inst.Parent then
+		npcModels[inst.Parent] = nil
+	end
+end)
+
+-- Where the "crosshair" is: screen center when the cursor is locked (shooters), otherwise the mouse
+local function getAimOrigin()
+	if UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter then
+		return Camera.ViewportSize / 2
+	end
+	return UserInputService:GetMouseLocation()
+end
+
+local function isValidTarget(char)
+	if not char or char == LocalPlayer.Character or not isAlive(char) then
+		return false
+	end
+	local player = Players:GetPlayerFromCharacter(char)
+	if player then
+		return isEnemy(player)
+	end
+	return Settings.TargetNPCs
+end
+
+local function getCandidates()
+	local list = {}
+
+	for _, player in ipairs(Players:GetPlayers()) do
+		local char = player.Character
+		if char and isValidTarget(char) then
+			table.insert(list, char)
+		end
+	end
+
+	if Settings.TargetNPCs then
+		for model in pairs(npcModels) do
+			if not model.Parent then
+				npcModels[model] = nil
+			elseif Players:GetPlayerFromCharacter(model) == nil and isValidTarget(model) then
+				table.insert(list, model)
+			end
+		end
+	end
+
+	return list
+end
+
 local function getClosestTarget()
-	local mouse = UserInputService:GetMouseLocation()
+	local origin = getAimOrigin()
 	local camPos = Camera.CFrame.Position
 	local best, bestDist = nil, Settings.FOVRadius
 
-	for _, player in ipairs(Players:GetPlayers()) do
-		if isEnemy(player) and isAlive(player.Character) then
-			local part = getAimPart(player.Character)
-			if part then
-				local pos, onScreen = Camera:WorldToViewportPoint(part.Position)
-				if onScreen then
-					local d = (Vector2.new(pos.X, pos.Y) - mouse).Magnitude
-					if d < bestDist
-						and (camPos - part.Position).Magnitude <= Settings.MaxDistance
-						and (not Settings.WallCheck or isVisible(part))
-					then
-						best, bestDist = part, d
-					end
+	for _, char in ipairs(getCandidates()) do
+		local part = getAimPart(char)
+		if part then
+			local pos, onScreen = Camera:WorldToViewportPoint(part.Position)
+			if onScreen then
+				local d = (Vector2.new(pos.X, pos.Y) - origin).Magnitude
+				if d < bestDist
+					and (camPos - part.Position).Magnitude <= Settings.MaxDistance
+					and (not Settings.WallCheck or isVisible(part))
+				then
+					best, bestDist = part, d
 				end
 			end
 		end
@@ -190,7 +369,7 @@ end
 ----------------------------------------------------------------------
 -- ESP
 ----------------------------------------------------------------------
-local espFolder = new("Folder", { Name = "AimHubESP", Parent = PlayerGui })
+local espFolder = new("Folder", { Name = "CokeboysESP", Parent = PlayerGui })
 local esp = {}
 
 local TEAM_COLOR = Color3.fromRGB(80, 220, 140)
@@ -231,7 +410,7 @@ local function buildESP(player, char, hum, hrp)
 		Size = UDim2.new(1, 0, 0, 18),
 		Font = Enum.Font.GothamBold,
 		TextSize = 14,
-		TextColor3 = THEME.Text,
+		TextColor3 = Color3.new(1, 1, 1),
 		TextStrokeTransparency = 0.4,
 		Text = player.DisplayName,
 		Parent = billboard,
@@ -243,7 +422,7 @@ local function buildESP(player, char, hum, hrp)
 		Size = UDim2.new(1, 0, 0, 16),
 		Font = Enum.Font.GothamMedium,
 		TextSize = 12,
-		TextColor3 = THEME.SubText,
+		TextColor3 = Color3.fromRGB(215, 225, 240),
 		TextStrokeTransparency = 0.5,
 		Text = "",
 		Parent = billboard,
@@ -350,7 +529,7 @@ end
 -- GUI ROOT + FOV CIRCLE
 ----------------------------------------------------------------------
 local gui = new("ScreenGui", {
-	Name = "AimHubUI",
+	Name = "CokeboysUI",
 	ResetOnSpawn = false,
 	IgnoreGuiInset = true,
 	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
@@ -373,22 +552,45 @@ local fovCircle = new("Frame", {
 ----------------------------------------------------------------------
 -- MAIN WINDOW
 ----------------------------------------------------------------------
-local EXPANDED = UDim2.fromOffset(400, 340)
-local MINIMIZED = UDim2.fromOffset(250, 46)
+local EXPANDED = UDim2.fromOffset(520, 380)
+local MINIMIZED = UDim2.fromOffset(300, 46)
+
+-- Bigger window; it shrinks automatically on small screens
+local viewport = Camera and Camera.ViewportSize or Vector2.new(1280, 720)
+if viewport.X < 200 or viewport.Y < 200 then
+	viewport = Vector2.new(1280, 720)
+end
+local BASE_SCALE = math.clamp(math.min(viewport.X / 560, viewport.Y / 440), 0.65, 1.25)
+local HIDDEN_SCALE = BASE_SCALE * 0.92
+
+local mainStroke = stroke(Color3.new(1, 1, 1), 2, 0)
+new("UIGradient", {
+	Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(214, 40, 57)),
+		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 255, 255)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(22, 150, 92)),
+	}),
+	Rotation = 45,
+	Parent = mainStroke,
+})
 
 local main = new("Frame", {
 	Name = "Main",
-	Position = UDim2.new(0.5, -200, 0.5, -170),
+	Position = UDim2.new(0.5, -EXPANDED.X.Offset * BASE_SCALE / 2, 0.5, -EXPANDED.Y.Offset * BASE_SCALE / 2),
 	Size = EXPANDED,
 	BackgroundColor3 = THEME.Background,
 	ClipsDescendants = true,
 	Parent = gui,
 }, {
-	corner(14),
-	stroke(THEME.Stroke, 1, 0),
+	corner(16),
+	mainStroke,
+	new("UIGradient", {
+		Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(230, 241, 255)),
+		Rotation = 90,
+	}),
 })
 
-local uiScale = new("UIScale", { Scale = 0.92, Parent = main })
+local uiScale = new("UIScale", { Scale = HIDDEN_SCALE, Parent = main })
 
 -- Header (drag handle)
 local header = new("Frame", {
@@ -414,24 +616,24 @@ new("Frame", {
 new("TextLabel", {
 	BackgroundTransparency = 1,
 	Position = UDim2.fromOffset(32, 0),
-	Size = UDim2.new(0, 120, 1, 0),
+	Size = UDim2.new(0, 130, 1, 0),
 	Font = Enum.Font.GothamBold,
-	TextSize = 16,
-	TextColor3 = THEME.Text,
+	TextSize = 18,
+	TextColor3 = THEME.Accent2,
 	TextXAlignment = Enum.TextXAlignment.Left,
-	Text = "AimHub",
+	Text = "Cokeboys",
 	Parent = header,
 })
 
 new("TextLabel", {
 	BackgroundTransparency = 1,
-	Position = UDim2.fromOffset(92, 1),
-	Size = UDim2.new(0, 60, 1, 0),
+	Position = UDim2.fromOffset(122, 2),
+	Size = UDim2.new(0, 150, 1, 0),
 	Font = Enum.Font.GothamMedium,
 	TextSize = 11,
 	TextColor3 = THEME.SubText,
 	TextXAlignment = Enum.TextXAlignment.Left,
-	Text = "v1.0",
+	Text = "Christmas Edition",
 	Parent = header,
 })
 
@@ -450,7 +652,7 @@ local function headerButton(text, xOffset, hoverColor)
 	}, { corner(8) })
 
 	btn.MouseEnter:Connect(function()
-		tween(btn, 0.15, { BackgroundColor3 = hoverColor, TextColor3 = THEME.Text })
+		tween(btn, 0.15, { BackgroundColor3 = hoverColor, TextColor3 = Color3.new(1, 1, 1) })
 	end)
 	btn.MouseLeave:Connect(function()
 		tween(btn, 0.2, { BackgroundColor3 = THEME.Surface, TextColor3 = THEME.SubText })
@@ -459,7 +661,7 @@ local function headerButton(text, xOffset, hoverColor)
 end
 
 local closeBtn = headerButton("×", -12, THEME.Danger)
-local minBtn = headerButton("–", -46, THEME.Surface2)
+local minBtn = headerButton("–", -46, THEME.Accent)
 
 -- Accent line under the header
 new("Frame", {
@@ -480,6 +682,10 @@ new("Frame", {
 		}),
 	}),
 })
+
+-- Christmas lights + falling snow
+addLights(main)
+addSnow(main, 30, 40)
 
 -- Tab bar
 local tabBar = new("Frame", {
@@ -676,7 +882,7 @@ local function addSlider(page, label, key, min, max, suffix)
 		Size = UDim2.fromOffset(14, 14),
 		BackgroundColor3 = Color3.new(1, 1, 1),
 		Parent = track,
-	}, { corner(7) })
+	}, { corner(7), stroke(THEME.Accent, 2, 0) })
 
 	local function render(ratio, animate)
 		local t = animate and 0.08 or 0
@@ -782,6 +988,8 @@ addSlider(pages[2], "ESP Range", "ESPRange", 100, 10000, " st")
 -- Settings
 addToggle(pages[3], "Team Check", "TeamCheck")
 addToggle(pages[3], "Wall Check", "WallCheck")
+addToggle(pages[3], "Target NPCs / Bots", "TargetNPCs")
+addToggle(pages[3], "Status Overlay", "ShowStatus")
 addSlider(pages[3], "Max Distance", "MaxDistance", 100, 3000, " st")
 addNote(pages[3], "RightShift  –  show / hide this window\nDrag the header to move it\n\"–\" minimizes, \"×\" hides (RightShift brings it back)")
 
@@ -831,13 +1039,13 @@ end)
 
 local function setVisible(state)
 	if state then
-		uiScale.Scale = 0.92
+		uiScale.Scale = HIDDEN_SCALE
 		main.Visible = true
-		tween(uiScale, 0.3, { Scale = 1 }, Enum.EasingStyle.Back)
+		tween(uiScale, 0.3, { Scale = BASE_SCALE }, Enum.EasingStyle.Back)
 	else
-		tween(uiScale, 0.18, { Scale = 0.92 })
+		tween(uiScale, 0.18, { Scale = HIDDEN_SCALE })
 		task.delay(0.18, function()
-			if uiScale.Scale < 0.95 then
+			if uiScale.Scale < BASE_SCALE * 0.95 then
 				main.Visible = false
 			end
 		end)
@@ -851,12 +1059,12 @@ end)
 UserInputService.InputBegan:Connect(function(input, processed)
 	if processed then return end
 	if input.KeyCode == Enum.KeyCode.RightShift then
-		setVisible(not main.Visible or uiScale.Scale < 0.95)
+		setVisible(not main.Visible or uiScale.Scale < BASE_SCALE * 0.95)
 	end
 end)
 
 -- Opening animation
-tween(uiScale, 0.45, { Scale = 1 }, Enum.EasingStyle.Back)
+tween(uiScale, 0.45, { Scale = BASE_SCALE }, Enum.EasingStyle.Back)
 
 ----------------------------------------------------------------------
 -- MAIN LOOP
@@ -865,7 +1073,7 @@ RunService.RenderStepped:Connect(function()
 	-- FOV circle follows the cursor
 	fovCircle.Visible = Settings.FOVCircle
 	if Settings.FOVCircle then
-		local m = UserInputService:GetMouseLocation()
+		local m = getAimOrigin()
 		local size = Settings.FOVRadius * 2
 		fovCircle.Position = UDim2.fromOffset(m.X, m.Y)
 		fovCircle.Size = UDim2.fromOffset(size, size)
@@ -882,11 +1090,32 @@ local AIM_KEYS = {
 	M2 = Enum.UserInputType.MouseButton2,
 }
 
-local LOCK_COLOR = Color3.fromRGB(80, 220, 140)
+local LOCK_COLOR = Color3.fromRGB(214, 40, 57)
 local fovStroke = fovCircle:FindFirstChildOfClass("UIStroke")
 local lockedPart = nil
 
--- The FOV ring turns green while the aimbot is locked on someone
+-- Small status pill at the top of the screen (toggle: Settings tab > Status Overlay)
+local statusLabel = new("TextLabel", {
+	AnchorPoint = Vector2.new(0.5, 0),
+	Position = UDim2.new(0.5, 0, 0, 46),
+	Size = UDim2.fromOffset(340, 24),
+	BackgroundColor3 = THEME.Background,
+	BackgroundTransparency = 0.2,
+	Font = Enum.Font.GothamMedium,
+	TextSize = 12,
+	TextColor3 = THEME.Text,
+	Text = "",
+	Visible = false,
+	Parent = gui,
+}, { corner(12), stroke(THEME.Stroke, 1, 0.3) })
+
+local function setStatus(text)
+	if statusLabel.Text ~= text then
+		statusLabel.Text = text
+	end
+end
+
+-- The FOV ring turns red while the aimbot is locked on someone
 local function setLockVisual(locked)
 	if fovStroke then
 		fovStroke.Color = locked and LOCK_COLOR or THEME.Accent
@@ -905,20 +1134,32 @@ end
 local function isValidLock(part)
 	if not part or not part.Parent then return false end
 	local char = part.Parent
-	local player = Players:GetPlayerFromCharacter(char)
-	if not player or not isEnemy(player) or not isAlive(char) then return false end
+	if not isValidTarget(char) then return false end
 	if part ~= getAimPart(char) then return false end
 	if (Camera.CFrame.Position - part.Position).Magnitude > Settings.MaxDistance then return false end
 	if Settings.WallCheck and not isVisible(part) then return false end
 	return true
 end
 
--- Runs right after the default camera so the lock wins every frame
-RunService:BindToRenderStep("AimHubLock", Enum.RenderPriority.Camera.Value + 1, function()
-	local key = AIM_KEYS[Settings.AimKey]
-	if not Settings.Aimbot or not UserInputService:IsMouseButtonPressed(key) or mouseOverMenu() then
+local function aimTick()
+	local showStatus = Settings.ShowStatus and Settings.Aimbot
+	statusLabel.Visible = showStatus
+
+	local held = Settings.Aimbot and UserInputService:IsMouseButtonPressed(AIM_KEYS[Settings.AimKey])
+
+	if not held then
 		lockedPart = nil
 		setLockVisual(false)
+		if showStatus then
+			setStatus(("Aimbot ready  |  %d target(s)  |  hold %s"):format(#getCandidates(), Settings.AimKey))
+		end
+		return
+	end
+
+	if mouseOverMenu() then
+		lockedPart = nil
+		setLockVisual(false)
+		if showStatus then setStatus("Cursor is over the menu") end
 		return
 	end
 
@@ -928,13 +1169,38 @@ RunService:BindToRenderStep("AimHubLock", Enum.RenderPriority.Camera.Value + 1, 
 
 	if not lockedPart then
 		setLockVisual(false)
+		if showStatus then
+			setStatus(("No target in FOV  |  %d target(s) in game"):format(#getCandidates()))
+		end
 		return
 	end
+
 	setLockVisual(true)
+	if showStatus then setStatus("Locked: " .. lockedPart.Parent.Name) end
 
 	local pos = lockedPart.Position + lockedPart.AssemblyLinearVelocity * (Settings.Prediction / 1000)
 	local goal = CFrame.lookAt(Camera.CFrame.Position, pos)
 	local alpha = math.clamp(Settings.AimSpeed / 100, 0.02, 1)
 
 	Camera.CFrame = alpha >= 1 and goal or Camera.CFrame:Lerp(goal, alpha)
+end
+
+-- Runs LAST every frame so no camera script can overwrite the lock.
+-- Errors are caught and shown in the status pill instead of breaking the aimbot.
+pcall(function()
+	RunService:UnbindFromRenderStep("CokeboysLock")
+end)
+
+local lastError = nil
+RunService:BindToRenderStep("CokeboysLock", Enum.RenderPriority.Last.Value, function()
+	local ok, err = pcall(aimTick)
+	if not ok then
+		local msg = tostring(err)
+		setStatus("Aimbot error: " .. msg)
+		statusLabel.Visible = true
+		if msg ~= lastError then
+			lastError = msg
+			warn("[Cokeboys] " .. msg)
+		end
+	end
 end)
