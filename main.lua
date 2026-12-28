@@ -231,6 +231,9 @@ local function isAlive(char)
 	return hum ~= nil and hum.Health > 0
 end
 
+-- [UserId] = true for players the aimbot must ignore (managed in the Exclude tab)
+local Excluded = {}
+
 local function isEnemy(player)
 	if player == LocalPlayer then return false end
 	if Settings.TeamCheck and player.Team ~= nil and player.Team == LocalPlayer.Team then
@@ -314,6 +317,9 @@ local function isValidTarget(char)
 	end
 	local player = Players:GetPlayerFromCharacter(char)
 	if player then
+		if Excluded[player.UserId] then
+			return false
+		end
 		return isEnemy(player)
 	end
 	return Settings.TargetNPCs
@@ -702,7 +708,7 @@ local pageHolder = new("Frame", {
 	Parent = main,
 })
 
-local tabNames = { "Combat", "Visuals", "Settings" }
+local tabNames = { "Combat", "Visuals", "Settings", "Exclude" }
 local pages, tabButtons = {}, {}
 
 local indicator = new("Frame", {
@@ -992,6 +998,264 @@ addToggle(pages[3], "Target NPCs / Bots", "TargetNPCs")
 addToggle(pages[3], "Status Overlay", "ShowStatus")
 addSlider(pages[3], "Max Distance", "MaxDistance", 100, 3000, " st")
 addNote(pages[3], "RightShift  –  show / hide this window\nDrag the header to move it\n\"–\" minimizes, \"×\" hides (RightShift brings it back)")
+
+-- Exclude (players the aimbot will never lock onto)
+local excludePage = pages[4]
+local excludeTabButton = tabButtons[4]
+local playerRows = {}
+local searchFilter = ""
+
+local function updateExcludeTabText()
+	local n = 0
+	for _, p in ipairs(Players:GetPlayers()) do
+		if Excluded[p.UserId] then
+			n += 1
+		end
+	end
+	excludeTabButton.Text = n > 0 and ("Exclude (" .. n .. ")") or "Exclude"
+end
+
+local searchBox = new("TextBox", {
+	LayoutOrder = 1,
+	Size = UDim2.new(1, 0, 0, 36),
+	BackgroundColor3 = THEME.Surface,
+	ClearTextOnFocus = false,
+	Font = Enum.Font.GothamMedium,
+	TextSize = 13,
+	TextColor3 = THEME.Text,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	PlaceholderText = "Search players...",
+	PlaceholderColor3 = THEME.SubText,
+	Text = "",
+	Parent = excludePage,
+}, {
+	corner(10),
+	stroke(THEME.Stroke, 1, 0.4),
+	new("UIPadding", { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12) }),
+})
+
+local buttonRow = new("Frame", {
+	LayoutOrder = 2,
+	Size = UDim2.new(1, 0, 0, 34),
+	BackgroundTransparency = 1,
+	Parent = excludePage,
+})
+
+local function rowButton(text, position, color)
+	local btn = new("TextButton", {
+		Position = position,
+		Size = UDim2.new(0.5, -4, 1, 0),
+		BackgroundColor3 = color,
+		AutoButtonColor = false,
+		Font = Enum.Font.GothamBold,
+		TextSize = 12,
+		TextColor3 = Color3.new(1, 1, 1),
+		Text = text,
+		Parent = buttonRow,
+	}, { corner(8) })
+
+	btn.MouseEnter:Connect(function()
+		tween(btn, 0.15, { BackgroundTransparency = 0.15 })
+	end)
+	btn.MouseLeave:Connect(function()
+		tween(btn, 0.2, { BackgroundTransparency = 0 })
+	end)
+	return btn
+end
+
+local excludeAllBtn = rowButton("Exclude All", UDim2.fromOffset(0, 0), THEME.Accent2)
+local includeAllBtn = rowButton("Include All", UDim2.new(0.5, 4, 0, 0), THEME.Accent)
+
+new("TextLabel", {
+	LayoutOrder = 3,
+	Size = UDim2.new(1, 0, 0, 30),
+	BackgroundTransparency = 1,
+	Font = Enum.Font.Gotham,
+	TextSize = 12,
+	TextColor3 = THEME.SubText,
+	TextWrapped = true,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	Text = "Excluded players are skipped by the aimbot: it will never lock onto them.",
+	Parent = excludePage,
+}, { new("UIPadding", { PaddingLeft = UDim.new(0, 4) }) })
+
+local emptyLabel = new("TextLabel", {
+	LayoutOrder = 5,
+	Size = UDim2.new(1, 0, 0, 40),
+	BackgroundTransparency = 1,
+	Font = Enum.Font.GothamMedium,
+	TextSize = 12,
+	TextColor3 = THEME.SubText,
+	Text = "No other players in the server yet.",
+	Visible = false,
+	Parent = excludePage,
+})
+
+local function addPlayerRow(player, order)
+	local uid = player.UserId
+
+	local row = makeRow(excludePage, 48)
+	row.LayoutOrder = order
+	row.Name = (player.Name .. " " .. player.DisplayName):lower()
+
+	new("ImageLabel", {
+		Position = UDim2.fromOffset(10, 9),
+		Size = UDim2.fromOffset(30, 30),
+		BackgroundColor3 = THEME.Surface2,
+		Image = ("rbxthumb://type=AvatarHeadShot&id=%d&w=48&h=48"):format(uid),
+		Parent = row,
+	}, { new("UICorner", { CornerRadius = UDim.new(1, 0) }) })
+
+	new("TextLabel", {
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(50, 6),
+		Size = UDim2.new(1, -190, 0, 20),
+		Font = Enum.Font.GothamMedium,
+		TextSize = 14,
+		TextColor3 = THEME.Text,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Text = player.DisplayName,
+		Parent = row,
+	})
+
+	new("TextLabel", {
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(50, 26),
+		Size = UDim2.new(1, -190, 0, 16),
+		Font = Enum.Font.Gotham,
+		TextSize = 11,
+		TextColor3 = THEME.SubText,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Text = "@" .. player.Name,
+		Parent = row,
+	})
+
+	local stateLabel = new("TextLabel", {
+		AnchorPoint = Vector2.new(1, 0.5),
+		BackgroundTransparency = 1,
+		Position = UDim2.new(1, -62, 0.5, 0),
+		Size = UDim2.fromOffset(80, 20),
+		Font = Enum.Font.GothamBold,
+		TextSize = 11,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		Parent = row,
+	})
+
+	local pill = new("Frame", {
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -12, 0.5, 0),
+		Size = UDim2.fromOffset(42, 22),
+		BackgroundColor3 = THEME.Stroke,
+		Parent = row,
+	}, { corner(11) })
+
+	local knob = new("Frame", {
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 3, 0.5, 0),
+		Size = UDim2.fromOffset(16, 16),
+		BackgroundColor3 = THEME.SubText,
+		Parent = pill,
+	}, { corner(8) })
+
+	local btn = new("TextButton", {
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		Text = "",
+		Parent = row,
+	})
+
+	local function render()
+		local on = Excluded[uid] == true
+		tween(pill, 0.25, { BackgroundColor3 = on and THEME.Accent2 or THEME.Stroke })
+		tween(knob, 0.25, {
+			Position = on and UDim2.new(1, -19, 0.5, 0) or UDim2.new(0, 3, 0.5, 0),
+			BackgroundColor3 = on and Color3.new(1, 1, 1) or THEME.SubText,
+		}, Enum.EasingStyle.Back)
+		stateLabel.Text = on and "EXCLUDED" or "TARGETED"
+		stateLabel.TextColor3 = on and THEME.Accent2 or THEME.SubText
+	end
+
+	btn.MouseButton1Click:Connect(function()
+		Excluded[uid] = (not Excluded[uid]) or nil
+		render()
+		updateExcludeTabText()
+	end)
+
+	render()
+	return { row = row, render = render }
+end
+
+local function applyFilter()
+	for _, entry in pairs(playerRows) do
+		entry.row.Visible = searchFilter == "" or entry.row.Name:find(searchFilter, 1, true) ~= nil
+	end
+end
+
+-- Rebuilds the list from everyone currently in the server (alphabetical)
+local function refreshPlayerList()
+	for player, entry in pairs(playerRows) do
+		entry.row:Destroy()
+		playerRows[player] = nil
+	end
+
+	local list = {}
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= LocalPlayer then
+			table.insert(list, p)
+		end
+	end
+	table.sort(list, function(a, b)
+		return a.DisplayName:lower() < b.DisplayName:lower()
+	end)
+
+	for i, p in ipairs(list) do
+		playerRows[p] = addPlayerRow(p, 10 + i)
+	end
+
+	emptyLabel.Visible = #list == 0
+	applyFilter()
+	updateExcludeTabText()
+end
+
+local refreshQueued = false
+local function queueRefresh()
+	if refreshQueued then return end
+	refreshQueued = true
+	task.delay(0.2, function()
+		refreshQueued = false
+		refreshPlayerList()
+	end)
+end
+
+local function renderAllRows()
+	for _, entry in pairs(playerRows) do
+		entry.render()
+	end
+	updateExcludeTabText()
+end
+
+excludeAllBtn.MouseButton1Click:Connect(function()
+	for player in pairs(playerRows) do
+		Excluded[player.UserId] = true
+	end
+	renderAllRows()
+end)
+
+includeAllBtn.MouseButton1Click:Connect(function()
+	table.clear(Excluded)
+	renderAllRows()
+end)
+
+searchBox:GetPropertyChangedSignal("Text"):Connect(function()
+	searchFilter = searchBox.Text:lower()
+	applyFilter()
+end)
+
+Players.PlayerAdded:Connect(queueRefresh)
+Players.PlayerRemoving:Connect(queueRefresh)
+refreshPlayerList()
 
 selectTab(1)
 
