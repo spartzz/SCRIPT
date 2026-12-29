@@ -1,5 +1,5 @@
 --[[
-	Cokeboys — LocalScript
+	Cokeboys — LocalScript (Auto-Save Config Edition)
 	Put this in: StarterPlayer > StarterPlayerScripts
 
 	Controls
@@ -7,6 +7,13 @@
 	  Hold Left Mouse ... head lock aimbot (M1)
 	  Header drag ....... move the window
 	  "–" button ........ minimize / restore
+
+	Config tab:
+	  Save Config ....... writes cokeboys_config.json
+	  Load Config ....... restores Settings + Excluded
+	  Delete Config ..... removes saved file
+	  Auto Load on Join . automatically loads saved config on execute/rejoin
+	  Auto Save on Change saves automatically 0.7s after any change
 ]]
 
 local Players = game:GetService("Players")
@@ -14,10 +21,15 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
+local HttpService = game:GetService("HttpService")
 
 local LocalPlayer = Players.LocalPlayer
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
 local Camera = Workspace.CurrentCamera
+
+local CONFIG_FILE = "cokeboys_config.json"
+local ConfigControls = {}
+local ConfigOnChange = nil
 
 Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
 	Camera = Workspace.CurrentCamera
@@ -45,35 +57,39 @@ local Settings = {
 	Aimbot = true,
 	FOVCircle = true,
 	FOVRadius = 250,
-	AimSpeed = 100, -- percent, 100 = hard lock
+	AimSpeed = 100,
 	AimPart = "Head",
-	AimKey = "M1", -- M1 = left mouse, M2 = right mouse
-	Sticky = true, -- stay locked on the same target while the key is held
-	Prediction = 0, -- ms of movement prediction
+	AimKey = "M1",
+	Sticky = true,
+	Prediction = 0,
 
 	-- Visuals
 	ESP = false,
 	ESPNames = true,
 	ESPHealth = true,
 	ESPDistance = true,
-	ESPTeam = true, -- also show teammates (green)
-	ESPRange = 5000, -- studs
+	ESPTeam = true,
+	ESPRange = 5000,
 
 	-- General
 	TeamCheck = true,
-	TargetNPCs = true, -- also lock onto NPCs / bots / dummies
-	ShowStatus = true, -- status pill at the top of the screen
+	TargetNPCs = true,
+	ShowStatus = true,
 	WallCheck = true,
 	MaxDistance = 3000,
+
+	-- Config
+	AutoLoad = true,
+	AutoSave = true,
 }
 
 local THEME = {
-	Background = Color3.fromRGB(250, 252, 255), -- snow white
-	Surface = Color3.fromRGB(236, 243, 251), -- ice
+	Background = Color3.fromRGB(250, 252, 255),
+	Surface = Color3.fromRGB(236, 243, 251),
 	Surface2 = Color3.fromRGB(222, 232, 246),
 	Stroke = Color3.fromRGB(196, 210, 230),
-	Accent = Color3.fromRGB(22, 150, 92), -- christmas green
-	Accent2 = Color3.fromRGB(214, 40, 57), -- christmas red
+	Accent = Color3.fromRGB(22, 150, 92),
+	Accent2 = Color3.fromRGB(214, 40, 57),
 	Text = Color3.fromRGB(26, 34, 52),
 	SubText = Color3.fromRGB(92, 108, 134),
 	Danger = Color3.fromRGB(214, 40, 57),
@@ -121,7 +137,7 @@ local function tween(obj, time, props, style)
 	):Play()
 end
 
--- Falling snow drawn over `parent` (small white flakes with a pale-blue edge)
+-- Falling snow drawn over `parent`
 local function addSnow(parent, count, zIndex)
 	zIndex = zIndex or 40
 	local layer = new("Frame", {
@@ -183,7 +199,7 @@ local function addSnow(parent, count, zIndex)
 	return layer
 end
 
--- A string of twinkling Christmas lights along the top edge of `parent`
+-- Twinkling Christmas lights along the top edge
 local function addLights(parent)
 	local colors = {
 		Color3.fromRGB(230, 50, 60),
@@ -231,7 +247,6 @@ local function isAlive(char)
 	return hum ~= nil and hum.Health > 0
 end
 
--- [UserId] = true for players the aimbot must ignore (managed in the Exclude tab)
 local Excluded = {}
 
 local function isEnemy(player)
@@ -271,7 +286,6 @@ local function isVisible(part)
 		local hit = result.Instance
 		if hit:IsDescendantOf(targetChar) then return true end
 
-		-- see through invisible parts and other characters' bodies / accessories
 		local model = hit:FindFirstAncestorOfClass("Model")
 		local isCharacter = model ~= nil and model:FindFirstChildOfClass("Humanoid") ~= nil
 		local invisible = hit.ClassName ~= "Terrain" and hit.Transparency >= 0.9
@@ -284,7 +298,6 @@ local function isVisible(part)
 	return false
 end
 
--- NPCs / bots / dummies: every Model in the workspace that has a Humanoid
 local npcModels = {}
 
 local function trackHumanoid(inst)
@@ -303,7 +316,6 @@ Workspace.DescendantRemoving:Connect(function(inst)
 	end
 end)
 
--- Where the "crosshair" is: screen center when the cursor is locked (shooters), otherwise the mouse
 local function getAimOrigin()
 	if UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter then
 		return Camera.ViewportSize / 2
@@ -379,7 +391,7 @@ local espFolder = new("Folder", { Name = "CokeboysESP", Parent = PlayerGui })
 local esp = {}
 
 local TEAM_COLOR = Color3.fromRGB(80, 220, 140)
-local MAX_HIGHLIGHTS = 30 -- Roblox only renders about 31 Highlights at once
+local MAX_HIGHLIGHTS = 30
 
 local function removeESP(player)
 	local d = esp[player]
@@ -445,9 +457,6 @@ local function buildESP(player, char, hum, hrp)
 	}
 end
 
--- Makes sure this player has working ESP objects for their CURRENT character.
--- Called every frame, so joins, respawns, rejoins and streaming are all handled
--- without relying on events: if the character changed or anything was destroyed, it rebuilds.
 local function ensureESP(player)
 	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -521,8 +530,6 @@ local function updateESP()
 		end
 	end
 
-	-- Only the closest players get the see-through highlight (engine limit);
-	-- everyone else still gets the name / health / distance tag.
 	table.sort(shown, function(a, b)
 		return a.dist < b.dist
 	end)
@@ -561,7 +568,6 @@ local fovCircle = new("Frame", {
 local EXPANDED = UDim2.fromOffset(520, 380)
 local MINIMIZED = UDim2.fromOffset(300, 46)
 
--- Bigger window; it shrinks automatically on small screens
 local viewport = Camera and Camera.ViewportSize or Vector2.new(1280, 720)
 if viewport.X < 200 or viewport.Y < 200 then
 	viewport = Vector2.new(1280, 720)
@@ -598,7 +604,6 @@ local main = new("Frame", {
 
 local uiScale = new("UIScale", { Scale = HIDDEN_SCALE, Parent = main })
 
--- Header (drag handle)
 local header = new("Frame", {
 	Name = "Header",
 	Size = UDim2.new(1, 0, 0, 46),
@@ -669,7 +674,6 @@ end
 local closeBtn = headerButton("×", -12, THEME.Danger)
 local minBtn = headerButton("–", -46, THEME.Accent)
 
--- Accent line under the header
 new("Frame", {
 	Position = UDim2.fromOffset(0, 46),
 	Size = UDim2.new(1, 0, 0, 1),
@@ -689,11 +693,9 @@ new("Frame", {
 	}),
 })
 
--- Christmas lights + falling snow
 addLights(main)
 addSnow(main, 30, 40)
 
--- Tab bar
 local tabBar = new("Frame", {
 	Position = UDim2.fromOffset(0, 48),
 	Size = UDim2.new(1, 0, 0, 36),
@@ -708,7 +710,7 @@ local pageHolder = new("Frame", {
 	Parent = main,
 })
 
-local tabNames = { "Combat", "Visuals", "Settings", "Exclude" }
+local tabNames = { "Combat", "Visuals", "Settings", "Exclude", "Config" }
 local pages, tabButtons = {}, {}
 
 local indicator = new("Frame", {
@@ -733,7 +735,7 @@ for i, name in ipairs(tabNames) do
 		Size = UDim2.new(1 / #tabNames, 0, 1, -2),
 		BackgroundTransparency = 1,
 		Font = Enum.Font.GothamMedium,
-		TextSize = 13,
+		TextSize = 12,
 		TextColor3 = THEME.SubText,
 		Text = name,
 		Parent = tabBar,
@@ -798,8 +800,9 @@ local function rowLabel(row, text, y, height)
 	})
 end
 
-local function addToggle(page, label, key)
+local function addToggle(page, label, key, order)
 	local row = makeRow(page, 40)
+	row.LayoutOrder = order or 0
 	rowLabel(row, label)
 
 	local pill = new("Frame", {
@@ -834,9 +837,12 @@ local function addToggle(page, label, key)
 		}, Enum.EasingStyle.Back)
 	end
 
+	ConfigControls[key] = { kind = "toggle", key = key, render = render }
+
 	btn.MouseButton1Click:Connect(function()
 		Settings[key] = not Settings[key]
 		render()
+		if ConfigOnChange then ConfigOnChange() end
 	end)
 	render()
 end
@@ -897,10 +903,19 @@ local function addSlider(page, label, key, min, max, suffix)
 		valueLabel.Text = tostring(Settings[key]) .. suffix
 	end
 
+	ConfigControls[key] = {
+		kind = "slider",
+		key = key,
+		min = min,
+		max = max,
+		render = render,
+	}
+
 	local function setFromX(x)
 		local ratio = math.clamp((x - track.AbsolutePosition.X) / track.AbsoluteSize.X, 0, 1)
 		Settings[key] = math.floor(min + (max - min) * ratio + 0.5)
 		render((Settings[key] - min) / (max - min), true)
+		if ConfigOnChange then ConfigOnChange() end
 	end
 
 	local dragging = false
@@ -948,15 +963,26 @@ local function addCycle(page, label, key, options)
 		Parent = row,
 	}, { corner(7) })
 
+	ConfigControls[key] = {
+		kind = "cycle",
+		key = key,
+		set = function(v)
+			Settings[key] = v
+			btn.Text = v
+		end,
+	}
+
 	btn.MouseButton1Click:Connect(function()
 		local idx = table.find(options, Settings[key]) or 0
 		Settings[key] = options[(idx % #options) + 1]
 		btn.Text = Settings[key]
+		if ConfigOnChange then ConfigOnChange() end
 	end)
 end
 
-local function addNote(page, text)
+local function addNote(page, text, order)
 	new("TextLabel", {
+		LayoutOrder = order or 0,
 		Size = UDim2.new(1, 0, 0, 74),
 		BackgroundTransparency = 1,
 		Font = Enum.Font.Gotham,
@@ -999,7 +1025,7 @@ addToggle(pages[3], "Status Overlay", "ShowStatus")
 addSlider(pages[3], "Max Distance", "MaxDistance", 100, 3000, " st")
 addNote(pages[3], "RightShift  –  show / hide this window\nDrag the header to move it\n\"–\" minimizes, \"×\" hides (RightShift brings it back)")
 
--- Exclude (players the aimbot will never lock onto)
+-- Exclude
 local excludePage = pages[4]
 local excludeTabButton = tabButtons[4]
 local playerRows = {}
@@ -1181,6 +1207,7 @@ local function addPlayerRow(player, order)
 		Excluded[uid] = (not Excluded[uid]) or nil
 		render()
 		updateExcludeTabText()
+		if ConfigOnChange then ConfigOnChange() end
 	end)
 
 	render()
@@ -1193,7 +1220,6 @@ local function applyFilter()
 	end
 end
 
--- Rebuilds the list from everyone currently in the server (alphabetical)
 local function refreshPlayerList()
 	for player, entry in pairs(playerRows) do
 		entry.row:Destroy()
@@ -1241,11 +1267,13 @@ excludeAllBtn.MouseButton1Click:Connect(function()
 		Excluded[player.UserId] = true
 	end
 	renderAllRows()
+	if ConfigOnChange then ConfigOnChange() end
 end)
 
 includeAllBtn.MouseButton1Click:Connect(function()
 	table.clear(Excluded)
 	renderAllRows()
+	if ConfigOnChange then ConfigOnChange() end
 end)
 
 searchBox:GetPropertyChangedSignal("Text"):Connect(function()
@@ -1255,12 +1283,202 @@ end)
 
 Players.PlayerAdded:Connect(queueRefresh)
 Players.PlayerRemoving:Connect(queueRefresh)
+
+----------------------------------------------------------------------
+-- CONFIG PAGE
+----------------------------------------------------------------------
+local configPage = pages[5]
+
+addToggle(configPage, "Auto Load on Join", "AutoLoad", 1)
+addToggle(configPage, "Auto Save on Change", "AutoSave", 2)
+
+local configStatus = new("TextLabel", {
+	LayoutOrder = 30,
+	Size = UDim2.new(1, 0, 0, 44),
+	BackgroundTransparency = 1,
+	Font = Enum.Font.Gotham,
+	TextSize = 12,
+	TextColor3 = THEME.SubText,
+	TextWrapped = true,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	TextYAlignment = Enum.TextYAlignment.Top,
+	Text = "No saved config yet.",
+	Parent = configPage,
+}, { new("UIPadding", { PaddingLeft = UDim.new(0, 4), PaddingTop = UDim.new(0, 2) }) })
+
+local function configActionButton(text, order, color)
+	local btn = new("TextButton", {
+		LayoutOrder = order,
+		Size = UDim2.new(1, 0, 0, 38),
+		BackgroundColor3 = color,
+		AutoButtonColor = false,
+		Font = Enum.Font.GothamBold,
+		TextSize = 13,
+		TextColor3 = Color3.new(1, 1, 1),
+		Text = text,
+		Parent = configPage,
+	}, { corner(10) })
+
+	btn.MouseEnter:Connect(function()
+		tween(btn, 0.15, { BackgroundTransparency = 0.15 })
+	end)
+	btn.MouseLeave:Connect(function()
+		tween(btn, 0.2, { BackgroundTransparency = 0 })
+	end)
+	return btn
+end
+
+local saveConfigBtn = configActionButton("Save Config", 40, THEME.Accent)
+local loadConfigBtn = configActionButton("Load Config", 50, Color3.fromRGB(70, 120, 220))
+local deleteConfigBtn = configActionButton("Delete Config", 60, THEME.Accent2)
+
+addNote(configPage, "Saves Settings + Excluded players to:\n" .. CONFIG_FILE .. "\nExecutors keep this file in their workspace folder.", 70)
+
+local saveConfig, loadConfig
+
+local function updateConfigStatus(prefix)
+	local exists = false
+	if type(isfile) == "function" then
+		local ok, res = pcall(isfile, CONFIG_FILE)
+		exists = ok and res == true
+	end
+	configStatus.Text = (prefix or "") .. (exists and ("Config file: " .. CONFIG_FILE) or "No saved config yet.")
+end
+
+local function buildConfigData()
+	local s = {}
+	for k, v in pairs(Settings) do
+		if type(v) == "boolean" or type(v) == "number" or type(v) == "string" then
+			s[k] = v
+		end
+	end
+	local ex = {}
+	for uid, on in pairs(Excluded) do
+		if on then
+			ex[tostring(uid)] = true
+		end
+	end
+	return { Settings = s, Excluded = ex }
+end
+
+saveConfig = function(showMsg)
+	local ok, err = pcall(function()
+		if type(writefile) ~= "function" then
+			error("writefile is not available in this executor")
+		end
+		writefile(CONFIG_FILE, HttpService:JSONEncode(buildConfigData()))
+	end)
+	if ok then
+		if showMsg ~= false then
+			updateConfigStatus("Saved! ")
+		end
+	else
+		warn("[Cokeboys] saveConfig failed:", err)
+		configStatus.Text = "Save failed: " .. tostring(err)
+	end
+	return ok
+end
+
+loadConfig = function(silent)
+	local ok, raw = pcall(function()
+		if type(readfile) ~= "function" then
+			error("readfile is not available in this executor")
+		end
+		return readfile(CONFIG_FILE)
+	end)
+	if not ok or type(raw) ~= "string" or #raw == 0 then
+		if not silent then updateConfigStatus("No config file to load. ") end
+		return false
+	end
+
+	local decOk, data = pcall(function()
+		return HttpService:JSONDecode(raw)
+	end)
+	if not decOk or type(data) ~= "table" then
+		if not silent then updateConfigStatus("Invalid config file. ") end
+		return false
+	end
+
+	if type(data.Settings) == "table" then
+		for k, v in pairs(data.Settings) do
+			if Settings[k] ~= nil and type(Settings[k]) == type(v) then
+				Settings[k] = v
+			end
+		end
+	end
+
+	if type(data.Excluded) == "table" then
+		table.clear(Excluded)
+		for k, v in pairs(data.Excluded) do
+			local uid = tonumber(k) or k
+			if v then
+				Excluded[uid] = true
+			end
+		end
+	end
+
+	for key, ctrl in pairs(ConfigControls) do
+		if ctrl.kind == "toggle" then
+			ctrl.render()
+		elseif ctrl.kind == "slider" then
+			ctrl.render((Settings[ctrl.key] - ctrl.min) / (ctrl.max - ctrl.min), false)
+		elseif ctrl.kind == "cycle" then
+			ctrl.set(Settings[ctrl.key])
+		end
+	end
+
+	renderAllRows()
+	updateExcludeTabText()
+
+	if not silent then
+		updateConfigStatus("Loaded! ")
+	end
+	return true
+end
+
+saveConfigBtn.MouseButton1Click:Connect(function()
+	saveConfig(true)
+end)
+loadConfigBtn.MouseButton1Click:Connect(function()
+	loadConfig(false)
+end)
+deleteConfigBtn.MouseButton1Click:Connect(function()
+	if type(delfile) == "function" then
+		pcall(delfile, CONFIG_FILE)
+	elseif type(writefile) == "function" then
+		pcall(writefile, CONFIG_FILE, "")
+	end
+	updateConfigStatus("Deleted! ")
+end)
+
+local saveDebounce = 0
+local function scheduleSave()
+	if not Settings.AutoSave then return end
+	saveDebounce += 1
+	local token = saveDebounce
+	task.delay(0.7, function()
+		if token == saveDebounce and Settings.AutoSave then
+			saveConfig(false)
+			updateConfigStatus()
+		end
+	end)
+end
+ConfigOnChange = scheduleSave
+
+----------------------------------------------------------------------
+-- BOOT: player list + auto-load config
+----------------------------------------------------------------------
 refreshPlayerList()
+updateConfigStatus()
+
+if Settings.AutoLoad then
+	loadConfig(true)
+end
 
 selectTab(1)
 
 ----------------------------------------------------------------------
--- WINDOW BEHAVIOUR: drag, minimize, close, show/hide
+-- WINDOW BEHAVIOUR
 ----------------------------------------------------------------------
 local dragging, dragStart, startPos = false, nil, nil
 
@@ -1327,14 +1545,12 @@ UserInputService.InputBegan:Connect(function(input, processed)
 	end
 end)
 
--- Opening animation
 tween(uiScale, 0.45, { Scale = BASE_SCALE }, Enum.EasingStyle.Back)
 
 ----------------------------------------------------------------------
 -- MAIN LOOP
 ----------------------------------------------------------------------
 RunService.RenderStepped:Connect(function()
-	-- FOV circle follows the cursor
 	fovCircle.Visible = Settings.FOVCircle
 	if Settings.FOVCircle then
 		local m = getAimOrigin()
@@ -1347,7 +1563,7 @@ RunService.RenderStepped:Connect(function()
 end)
 
 ----------------------------------------------------------------------
--- HEAD LOCK AIMBOT  (hold M1)
+-- HEAD LOCK AIMBOT
 ----------------------------------------------------------------------
 local AIM_KEYS = {
 	M1 = Enum.UserInputType.MouseButton1,
@@ -1358,7 +1574,6 @@ local LOCK_COLOR = Color3.fromRGB(214, 40, 57)
 local fovStroke = fovCircle:FindFirstChildOfClass("UIStroke")
 local lockedPart = nil
 
--- Small status pill at the top of the screen (toggle: Settings tab > Status Overlay)
 local statusLabel = new("TextLabel", {
 	AnchorPoint = Vector2.new(0.5, 0),
 	Position = UDim2.new(0.5, 0, 0, 46),
@@ -1379,7 +1594,6 @@ local function setStatus(text)
 	end
 end
 
--- The FOV ring turns red while the aimbot is locked on someone
 local function setLockVisual(locked)
 	if fovStroke then
 		fovStroke.Color = locked and LOCK_COLOR or THEME.Accent
@@ -1388,7 +1602,6 @@ end
 
 local function mouseOverMenu()
 	if not main.Visible then return false end
-	-- Shooters lock the cursor to the screen center; it can't click the menu then
 	if UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter then return false end
 	local m = UserInputService:GetMouseLocation()
 	local pos, size = main.AbsolutePosition, main.AbsoluteSize
@@ -1449,8 +1662,6 @@ local function aimTick()
 	Camera.CFrame = alpha >= 1 and goal or Camera.CFrame:Lerp(goal, alpha)
 end
 
--- Runs LAST every frame so no camera script can overwrite the lock.
--- Errors are caught and shown in the status pill instead of breaking the aimbot.
 pcall(function()
 	RunService:UnbindFromRenderStep("CokeboysLock")
 end)
