@@ -1,5 +1,5 @@
 --[[
-	Cokeboys — LocalScript (Auto-Save Config Edition)
+	Cokeboys — LocalScript (Galaxy Edition · Happy New Year! 2027)
 	Put this in: StarterPlayer > StarterPlayerScripts
 
 	Controls
@@ -84,16 +84,16 @@ local Settings = {
 }
 
 local THEME = {
-	Background = Color3.fromRGB(250, 252, 255),
-	Surface = Color3.fromRGB(236, 243, 251),
-	Surface2 = Color3.fromRGB(222, 232, 246),
-	Stroke = Color3.fromRGB(196, 210, 230),
-	Accent = Color3.fromRGB(22, 150, 92),
-	Accent2 = Color3.fromRGB(214, 40, 57),
-	Text = Color3.fromRGB(26, 34, 52),
-	SubText = Color3.fromRGB(92, 108, 134),
-	Danger = Color3.fromRGB(214, 40, 57),
-	Success = Color3.fromRGB(22, 150, 92),
+	Background = Color3.fromRGB(14, 8, 32), -- deep space
+	Surface = Color3.fromRGB(30, 19, 62),
+	Surface2 = Color3.fromRGB(46, 29, 92),
+	Stroke = Color3.fromRGB(84, 58, 150),
+	Accent = Color3.fromRGB(168, 85, 247), -- galaxy violet
+	Accent2 = Color3.fromRGB(236, 72, 153), -- nebula pink
+	Text = Color3.fromRGB(240, 232, 255),
+	SubText = Color3.fromRGB(164, 150, 210),
+	Danger = Color3.fromRGB(255, 90, 120),
+	Success = Color3.fromRGB(96, 220, 170),
 }
 
 ----------------------------------------------------------------------
@@ -137,105 +137,121 @@ local function tween(obj, time, props, style)
 	):Play()
 end
 
--- Falling snow drawn over `parent`
-local function addSnow(parent, count, zIndex)
-	zIndex = zIndex or 40
-	local layer = new("Frame", {
-		Name = "Snow",
+-- Galaxy background: drifting nebula glows, twinkling stars and the odd shooting star
+local function addGalaxy(parent, starCount)
+	local rng = Random.new()
+
+	local back = new("Frame", {
+		Name = "Galaxy",
 		Size = UDim2.fromScale(1, 1),
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		Active = false,
-		ZIndex = zIndex,
+		ZIndex = 0,
 		Parent = parent,
 	})
 
-	local rng = Random.new()
-	local flakes = {}
-	for i = 1, count do
-		local size = rng:NextInteger(3, 7)
-		local frame = new("Frame", {
+	-- nebula glows (stacked discs fake a soft falloff)
+	local blobs = {
+		{ x = 0.12, y = 0.18, size = 280, color = Color3.fromRGB(139, 61, 255) },
+		{ x = 0.88, y = 0.38, size = 320, color = Color3.fromRGB(236, 72, 153) },
+		{ x = 0.5, y = 0.98, size = 360, color = Color3.fromRGB(70, 90, 255) },
+	}
+	for i, b in ipairs(blobs) do
+		local group = new("Frame", {
 			AnchorPoint = Vector2.new(0.5, 0.5),
-			Size = UDim2.fromOffset(size, size),
-			BackgroundColor3 = Color3.new(1, 1, 1),
-			BackgroundTransparency = rng:NextNumber(0.05, 0.3),
+			Position = UDim2.fromScale(b.x, b.y),
+			Size = UDim2.fromOffset(b.size, b.size),
+			BackgroundTransparency = 1,
 			BorderSizePixel = 0,
-			ZIndex = zIndex,
-			Parent = layer,
-		}, {
-			new("UICorner", { CornerRadius = UDim.new(1, 0) }),
-			stroke(Color3.fromRGB(160, 190, 228), 1, 0.3),
+			ZIndex = 0,
+			Parent = back,
 		})
-		flakes[i] = {
-			frame = frame,
-			x = rng:NextNumber(),
-			y = rng:NextNumber(),
-			speed = rng:NextNumber(0.05, 0.13) * (size / 5),
-			phase = rng:NextNumber(0, 6.28),
-			amp = rng:NextNumber(0.005, 0.02),
-			freq = rng:NextNumber(0.6, 1.6),
-		}
+		for layer = 1, 3 do
+			local s = 1 - (layer - 1) * 0.3
+			new("Frame", {
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.fromScale(0.5, 0.5),
+				Size = UDim2.fromScale(s, s),
+				BackgroundColor3 = b.color,
+				BackgroundTransparency = 0.97 - layer * 0.02,
+				BorderSizePixel = 0,
+				ZIndex = 0,
+				Parent = group,
+			}, { new("UICorner", { CornerRadius = UDim.new(1, 0) }) })
+		end
+		TweenService:Create(
+			group,
+			TweenInfo.new(6 + i * 2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+			{ Position = UDim2.fromScale(b.x + 0.06, b.y - 0.05) }
+		):Play()
 	end
 
-	local t = 0
-	local conn
-	conn = RunService.Heartbeat:Connect(function(dt)
-		if not layer:IsDescendantOf(game) then
-			conn:Disconnect()
-			return
+	-- twinkling stars
+	for i = 1, starCount do
+		local size = rng:NextInteger(1, 3)
+		local color = Color3.new(1, 1, 1)
+		if i % 4 == 0 then
+			color = Color3.fromRGB(255, 190, 235)
+		elseif i % 3 == 0 then
+			color = Color3.fromRGB(190, 200, 255)
 		end
-		if not parent.Visible then return end
-		t += dt
-		for _, f in ipairs(flakes) do
-			f.y += f.speed * dt
-			if f.y > 1.05 then
-				f.y = -0.05
-				f.x = rng:NextNumber()
+
+		local star = new("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(rng:NextNumber(), rng:NextNumber()),
+			Size = UDim2.fromOffset(size, size),
+			BackgroundColor3 = color,
+			BackgroundTransparency = rng:NextNumber(0.1, 0.5),
+			BorderSizePixel = 0,
+			ZIndex = 0,
+			Parent = back,
+		}, { new("UICorner", { CornerRadius = UDim.new(1, 0) }) })
+
+		TweenService:Create(
+			star,
+			TweenInfo.new(rng:NextNumber(0.8, 2.4), Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true, rng:NextNumber(0, 1.5)),
+			{ BackgroundTransparency = 0.9 }
+		):Play()
+	end
+
+	-- an occasional shooting star across the window
+	task.spawn(function()
+		while back:IsDescendantOf(game) do
+			task.wait(rng:NextNumber(3, 7))
+			if back:IsDescendantOf(game) and parent.Visible then
+				local x, y = rng:NextNumber(0.05, 0.6), rng:NextNumber(0, 0.25)
+				local streak = new("Frame", {
+					AnchorPoint = Vector2.new(0.5, 0.5),
+					Position = UDim2.fromScale(x, y),
+					Size = UDim2.fromOffset(64, 2),
+					Rotation = 28,
+					BackgroundColor3 = Color3.new(1, 1, 1),
+					BorderSizePixel = 0,
+					ZIndex = 40,
+					Parent = parent,
+				}, {
+					new("UICorner", { CornerRadius = UDim.new(1, 0) }),
+					new("UIGradient", {
+						Transparency = NumberSequence.new({
+							NumberSequenceKeypoint.new(0, 1),
+							NumberSequenceKeypoint.new(1, 0),
+						}),
+					}),
+				})
+				TweenService:Create(
+					streak,
+					TweenInfo.new(0.9, Enum.EasingStyle.Linear),
+					{ Position = UDim2.fromScale(x + 0.32, y + 0.24), BackgroundTransparency = 1 }
+				):Play()
+				task.delay(1, function()
+					streak:Destroy()
+				end)
 			end
-			f.frame.Position = UDim2.fromScale(f.x + math.sin(t * f.freq + f.phase) * f.amp, f.y)
 		end
 	end)
 
-	return layer
-end
-
--- Twinkling Christmas lights along the top edge
-local function addLights(parent)
-	local colors = {
-		Color3.fromRGB(230, 50, 60),
-		Color3.fromRGB(40, 170, 100),
-		Color3.fromRGB(255, 196, 60),
-		Color3.fromRGB(70, 140, 230),
-	}
-
-	new("Frame", {
-		Name = "Wire",
-		Position = UDim2.fromOffset(0, 3),
-		Size = UDim2.new(1, 0, 0, 1),
-		BackgroundColor3 = Color3.fromRGB(60, 110, 85),
-		BorderSizePixel = 0,
-		ZIndex = 3,
-		Parent = parent,
-	})
-
-	local count = 24
-	for i = 1, count do
-		local bulb = new("Frame", {
-			AnchorPoint = Vector2.new(0.5, 0),
-			Position = UDim2.new((i - 0.5) / count, 0, 0, 4),
-			Size = UDim2.fromOffset(5, 7),
-			BackgroundColor3 = colors[(i - 1) % #colors + 1],
-			BorderSizePixel = 0,
-			ZIndex = 3,
-			Parent = parent,
-		}, { corner(3) })
-
-		TweenService:Create(
-			bulb,
-			TweenInfo.new(0.7 + (i % 3) * 0.25, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true, (i % 5) * 0.12),
-			{ BackgroundTransparency = 0.6 }
-		):Play()
-	end
+	return back
 end
 
 ----------------------------------------------------------------------
@@ -566,7 +582,7 @@ local fovCircle = new("Frame", {
 -- MAIN WINDOW
 ----------------------------------------------------------------------
 local EXPANDED = UDim2.fromOffset(520, 380)
-local MINIMIZED = UDim2.fromOffset(300, 46)
+local MINIMIZED = UDim2.fromOffset(380, 46)
 
 local viewport = Camera and Camera.ViewportSize or Vector2.new(1280, 720)
 if viewport.X < 200 or viewport.Y < 200 then
@@ -578,9 +594,9 @@ local HIDDEN_SCALE = BASE_SCALE * 0.92
 local mainStroke = stroke(Color3.new(1, 1, 1), 2, 0)
 new("UIGradient", {
 	Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(214, 40, 57)),
-		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 255, 255)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(22, 150, 92)),
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(168, 85, 247)),
+		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(236, 72, 153)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(99, 102, 241)),
 	}),
 	Rotation = 45,
 	Parent = mainStroke,
@@ -590,14 +606,18 @@ local main = new("Frame", {
 	Name = "Main",
 	Position = UDim2.new(0.5, -EXPANDED.X.Offset * BASE_SCALE / 2, 0.5, -EXPANDED.Y.Offset * BASE_SCALE / 2),
 	Size = EXPANDED,
-	BackgroundColor3 = THEME.Background,
+	BackgroundColor3 = Color3.new(1, 1, 1),
 	ClipsDescendants = true,
 	Parent = gui,
 }, {
 	corner(16),
 	mainStroke,
 	new("UIGradient", {
-		Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(230, 241, 255)),
+		Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(46, 18, 102)),
+			ColorSequenceKeypoint.new(0.45, Color3.fromRGB(22, 11, 54)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(8, 5, 26)),
+		}),
 		Rotation = 90,
 	}),
 })
@@ -636,17 +656,33 @@ new("TextLabel", {
 	Parent = header,
 })
 
-new("TextLabel", {
+local newYearLabel = new("TextLabel", {
 	BackgroundTransparency = 1,
 	Position = UDim2.fromOffset(122, 2),
-	Size = UDim2.new(0, 150, 1, 0),
-	Font = Enum.Font.GothamMedium,
-	TextSize = 11,
-	TextColor3 = THEME.SubText,
+	Size = UDim2.new(0, 190, 1, 0),
+	Font = Enum.Font.GothamBold,
+	TextSize = 13,
+	TextColor3 = Color3.new(1, 1, 1),
 	TextXAlignment = Enum.TextXAlignment.Left,
-	Text = "Christmas Edition",
+	Text = "Happy New Year! 2027",
 	Parent = header,
 })
+
+-- shimmering pink -> white -> violet sweep across the text
+local shimmer = new("UIGradient", {
+	Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(236, 72, 153)),
+		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 255, 255)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(168, 85, 247)),
+	}),
+	Offset = Vector2.new(-1, 0),
+	Parent = newYearLabel,
+})
+TweenService:Create(
+	shimmer,
+	TweenInfo.new(2.6, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1),
+	{ Offset = Vector2.new(1, 0) }
+):Play()
 
 local function headerButton(text, xOffset, hoverColor)
 	local btn = new("TextButton", {
@@ -687,14 +723,13 @@ new("Frame", {
 			ColorSequenceKeypoint.new(1, THEME.Accent2),
 		}),
 		Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.2),
-			NumberSequenceKeypoint.new(1, 0.8),
+			NumberSequenceKeypoint.new(0, 0.1),
+			NumberSequenceKeypoint.new(1, 0.7),
 		}),
 	}),
 })
 
-addLights(main)
-addSnow(main, 30, 40)
+addGalaxy(main, 45)
 
 local tabBar = new("Frame", {
 	Position = UDim2.fromOffset(0, 48),
@@ -1570,7 +1605,7 @@ local AIM_KEYS = {
 	M2 = Enum.UserInputType.MouseButton2,
 }
 
-local LOCK_COLOR = Color3.fromRGB(214, 40, 57)
+local LOCK_COLOR = Color3.fromRGB(255, 90, 120)
 local fovStroke = fovCircle:FindFirstChildOfClass("UIStroke")
 local lockedPart = nil
 
