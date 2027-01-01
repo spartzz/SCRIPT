@@ -14,6 +14,9 @@
 	  Delete Config ..... removes saved file
 	  Auto Load on Join . automatically loads saved config on execute/rejoin
 	  Auto Save on Change saves automatically 0.7s after any change
+
+	Skin Changer tab:
+	  Get All Skins ..... loads ScriptBlox RIVALS Open Source Skin Changer
 ]]
 
 local Players = game:GetService("Players")
@@ -35,7 +38,6 @@ Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
 	Camera = Workspace.CurrentCamera
 end)
 
--- Remove an older copy of this script (stops duplicate UIs and "already bound" errors)
 pcall(function()
 	RunService:UnbindFromRenderStep("CokeboysLock")
 end)
@@ -84,12 +86,12 @@ local Settings = {
 }
 
 local THEME = {
-	Background = Color3.fromRGB(14, 8, 32), -- deep space
+	Background = Color3.fromRGB(14, 8, 32),
 	Surface = Color3.fromRGB(30, 19, 62),
 	Surface2 = Color3.fromRGB(46, 29, 92),
 	Stroke = Color3.fromRGB(84, 58, 150),
-	Accent = Color3.fromRGB(168, 85, 247), -- galaxy violet
-	Accent2 = Color3.fromRGB(236, 72, 153), -- nebula pink
+	Accent = Color3.fromRGB(168, 85, 247),
+	Accent2 = Color3.fromRGB(236, 72, 153),
 	Text = Color3.fromRGB(240, 232, 255),
 	SubText = Color3.fromRGB(164, 150, 210),
 	Danger = Color3.fromRGB(255, 90, 120),
@@ -137,7 +139,7 @@ local function tween(obj, time, props, style)
 	):Play()
 end
 
--- Galaxy background: drifting nebula glows, twinkling stars and the odd shooting star
+-- Galaxy background
 local function addGalaxy(parent, starCount)
 	local rng = Random.new()
 
@@ -151,7 +153,6 @@ local function addGalaxy(parent, starCount)
 		Parent = parent,
 	})
 
-	-- nebula glows (stacked discs fake a soft falloff)
 	local blobs = {
 		{ x = 0.12, y = 0.18, size = 280, color = Color3.fromRGB(139, 61, 255) },
 		{ x = 0.88, y = 0.38, size = 320, color = Color3.fromRGB(236, 72, 153) },
@@ -187,7 +188,6 @@ local function addGalaxy(parent, starCount)
 		):Play()
 	end
 
-	-- twinkling stars
 	for i = 1, starCount do
 		local size = rng:NextInteger(1, 3)
 		local color = Color3.new(1, 1, 1)
@@ -215,7 +215,6 @@ local function addGalaxy(parent, starCount)
 		):Play()
 	end
 
-	-- an occasional shooting star across the window
 	task.spawn(function()
 		while back:IsDescendantOf(game) do
 			task.wait(rng:NextNumber(3, 7))
@@ -668,7 +667,6 @@ local newYearLabel = new("TextLabel", {
 	Parent = header,
 })
 
--- shimmering pink -> white -> violet sweep across the text
 local shimmer = new("UIGradient", {
 	Color = ColorSequence.new({
 		ColorSequenceKeypoint.new(0, Color3.fromRGB(236, 72, 153)),
@@ -745,7 +743,7 @@ local pageHolder = new("Frame", {
 	Parent = main,
 })
 
-local tabNames = { "Combat", "Visuals", "Settings", "Exclude", "Config" }
+local tabNames = { "Combat", "Visuals", "Settings", "Exclude", "Config", "Skin Changer" }
 local pages, tabButtons = {}, {}
 
 local indicator = new("Frame", {
@@ -1499,6 +1497,106 @@ local function scheduleSave()
 	end)
 end
 ConfigOnChange = scheduleSave
+
+----------------------------------------------------------------------
+-- SKIN CHANGER PAGE
+----------------------------------------------------------------------
+local skinPage = pages[6]
+
+local skinStatus = new("TextLabel", {
+	LayoutOrder = 1,
+	Size = UDim2.new(1, 0, 0, 40),
+	BackgroundTransparency = 1,
+	Font = Enum.Font.Gotham,
+	TextSize = 12,
+	TextColor3 = THEME.SubText,
+	TextWrapped = true,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	TextYAlignment = Enum.TextYAlignment.Top,
+	Text = "Rivals skin spoof: idle.",
+	Parent = skinPage,
+}, { new("UIPadding", { PaddingLeft = UDim.new(0, 4), PaddingTop = UDim.new(0, 2) }) })
+
+local getSkinsBtn = new("TextButton", {
+	LayoutOrder = 2,
+	Size = UDim2.new(1, 0, 0, 44),
+	BackgroundColor3 = THEME.Accent2,
+	AutoButtonColor = false,
+	Font = Enum.Font.GothamBold,
+	TextSize = 14,
+	TextColor3 = Color3.new(1, 1, 1),
+	Text = "Get All Skins",
+	Parent = skinPage,
+}, { corner(10) })
+
+getSkinsBtn.MouseEnter:Connect(function()
+	tween(getSkinsBtn, 0.15, { BackgroundTransparency = 0.15 })
+end)
+getSkinsBtn.MouseLeave:Connect(function()
+	tween(getSkinsBtn, 0.2, { BackgroundTransparency = 0 })
+end)
+
+local function applyRivalsSkins()
+	local ok, err = pcall(function()
+		local url = "https://scriptblox.com/raw/RIVALS-Open-Source-Skin-Changer-235788"
+
+		local function fetchSource(u)
+			local okGet, body = pcall(function()
+				return game:HttpGet(u)
+			end)
+			if okGet and type(body) == "string" and #body > 100 then
+				return body
+			end
+
+			local reqFn = request or http_request or (syn and syn.request) or (http and http.request)
+			if reqFn then
+				local okReq, res = pcall(reqFn, {
+					Url = u,
+					Method = "GET",
+					Headers = {
+						["User-Agent"] = "Roblox/WinInet",
+						["Accept"] = "*/*",
+					},
+				})
+				if okReq and type(res) == "table" then
+					local b = res.Body or res.body
+					if type(b) == "string" and #b > 100 then
+						return b
+					end
+				end
+			end
+			return nil
+		end
+
+		local src = fetchSource(url)
+		if not src then
+			error("could not fetch ScriptBlox source")
+		end
+
+		local fn, loadErr = loadstring(src)
+		if not fn then
+			error("loadstring failed: " .. tostring(loadErr))
+		end
+
+		fn()
+		getgenv().CokeboysSkinsLoaded = true
+	end)
+
+	if ok then
+		skinStatus.Text = "All skins loaded (Rivals ScriptBlox)."
+		skinStatus.TextColor3 = THEME.Success
+	else
+		skinStatus.Text = "Skin load failed: " .. tostring(err)
+		skinStatus.TextColor3 = THEME.Danger
+		warn("[Cokeboys] Skin load failed:", err)
+	end
+end
+
+getSkinsBtn.MouseButton1Click:Connect(function()
+	applyRivalsSkins()
+end)
+
+addNote(skinPage, "Loads ScriptBlox RIVALS Open Source Skin Changer.\nWorks only when executed in Rivals — other games will show a load error.", 3)
 
 ----------------------------------------------------------------------
 -- BOOT: player list + auto-load config
